@@ -1,0 +1,159 @@
+# ================================================================
+# NEXUS — Docker Compose Stack (Phase 2)
+# ================================================================
+# Services: FastAPI API, Celery Worker, Celery Beat, Flower,
+#           PostgreSQL, Redis
+# Run: docker-compose up --build
+# ================================================================
+
+services:
+  # ── PostgreSQL ──────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: nexus-postgres
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus_secret
+      POSTGRES_DB: nexus
+    ports:
+      - "5432:5432"
+    volumes:
+      - nexus_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ───────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - nexus_redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Application ─────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    container_name: nexus-api
+    ports:
+      - "8000:8000"
+    environment:
+      - NEXUS_POSTGRES_HOST=postgres
+      - NEXUS_POSTGRES_PORT=5432
+      - NEXUS_POSTGRES_USER=nexus
+      - NEXUS_POSTGRES_PASSWORD=nexus_secret
+      - NEXUS_POSTGRES_DB=nexus
+      - NEXUS_REDIS_HOST=redis
+      - NEXUS_REDIS_PORT=6379
+      - NEXUS_ENVIRONMENT=development
+      - NEXUS_DEBUG=true
+      - NEXUS_OPENAI_API_KEY=${NEXUS_OPENAI_API_KEY:-}
+      - NEXUS_TAVILY_API_KEY=${NEXUS_TAVILY_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: >
+      uvicorn api.main:app 
+      --host 0.0.0.0 
+      --port 8000 
+      --reload
+    restart: unless-stopped
+
+  # ── Celery Worker ───────────────────────────────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    container_name: nexus-worker
+    environment:
+      - NEXUS_POSTGRES_HOST=postgres
+      - NEXUS_POSTGRES_PORT=5432
+      - NEXUS_POSTGRES_USER=nexus
+      - NEXUS_POSTGRES_PASSWORD=nexus_secret
+      - NEXUS_POSTGRES_DB=nexus
+      - NEXUS_REDIS_HOST=redis
+      - NEXUS_REDIS_PORT=6379
+      - NEXUS_ENVIRONMENT=development
+      - NEXUS_OPENAI_API_KEY=${NEXUS_OPENAI_API_KEY:-}
+      - NEXUS_TAVILY_API_KEY=${NEXUS_TAVILY_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: >
+      celery -A workers.celery_app:celery_app worker 
+      --loglevel=info 
+      --concurrency=4 
+      --queues=pipeline,agents
+    restart: unless-stopped
+
+  # ── Celery Beat (scheduled tasks) ──────────────────────────
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    container_name: nexus-beat
+    environment:
+      - NEXUS_POSTGRES_HOST=postgres
+      - NEXUS_POSTGRES_PORT=5432
+      - NEXUS_POSTGRES_USER=nexus
+      - NEXUS_POSTGRES_PASSWORD=nexus_secret
+      - NEXUS_POSTGRES_DB=nexus
+      - NEXUS_REDIS_HOST=redis
+      - NEXUS_REDIS_PORT=6379
+      - NEXUS_ENVIRONMENT=development
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+    command: >
+      celery -A workers.celery_app:celery_app beat 
+      --loglevel=info
+    restart: unless-stopped
+
+  # ── Celery Flower (monitoring) ──────────────────────────────
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    container_name: nexus-flower
+    ports:
+      - "5555:5555"
+    environment:
+      - NEXUS_REDIS_HOST=redis
+      - NEXUS_REDIS_PORT=6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: >
+      celery -A workers.celery_app:celery_app flower 
+      --port=5555 
+      --broker_api=redis://redis:6379/0
+    restart: unless-stopped
+
+volumes:
+  nexus_postgres_data:
+  nexus_redis_data:

@@ -1,0 +1,45 @@
+# ===== NEXUS — AI-Powered Multi-Agent Orchestration Platform =====
+# Core Framework
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.19
+
+# Database
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.1
+
+# Redis
+redis[hiredis]==5.2.1
+
+# Task Queue
+celery[redis]==5.4.0
+
+# AI / LLM
+langchain==0.3.14
+langchain-openai==0.3.0
+langchain-community==0.3.14
+langgraph==0.2.60
+
+# Search Tools
+tavily-python==0.5.0
+
+# Configuration
+pydantic-settings==2.7.1
+
+# Serialization & Validation
+pydantic==2.10.5
+orjson==3.10.13
+
+# Utilities
+httpx==0.28.1
+tenacity==9.0.0
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+
+# WebSocket
+websockets==14.1
+
+# Logging & Monitoring
+structlog==24.4.0
+rich==13.9.4
